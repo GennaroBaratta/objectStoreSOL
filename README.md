@@ -34,7 +34,7 @@ Modern applications often need to store and retrieve arbitrary binary data (file
 │                   Client Application                │
 ├─────────────────────────────────────────────────────┤
 │              Client Library (libstore.a)            │
-│  os_connect() | os_store() | os_retrieve() | ...   │
+│  os_connect() | os_store() | os_retrive() | ...   │
 └────────────────────┬────────────────────────────────┘
                      │ Unix Socket
                      │ (objstore.sock)
