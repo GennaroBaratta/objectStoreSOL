@@ -1,89 +1,627 @@
-# Progetto di Laboratorio di Sistemi Operativi a.a. 2018/19
+# Object Store
 
-## Introduzione
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![C](https://img.shields.io/badge/language-C-blue.svg)](https://en.wikipedia.org/wiki/C_(programming_language))
+[![POSIX](https://img.shields.io/badge/standard-POSIX-green.svg)](https://en.wikipedia.org/wiki/POSIX)
 
-Lo studente dovrà realizzre un *object store* implementato come **sistema client-server**, e destinato a **supportare le richieste di memorizzare e recuperare blocchi di dati** da parte di un gran numero di applicazioni. La connessione fra clienti e object store avviene attraverso **socket su dominio locale**.
-In particolare, sarà necessario implementare:
+A high-performance, multi-threaded **object store** implementation in C that provides persistent storage and retrieval of binary data blocks. Built as a client-server system using Unix domain sockets and POSIX threads, it's designed to handle concurrent requests from multiple clients efficiently.
 
-- [ ] la **parte server** (object store) come eseguibile autonomo
-- [ ] una **libreria** destinata ad essere **incorporata nei client** che si **interfacci con l'object store utilizzando il protocollo definito sotto**
-- [ ] un **client di esempio** che usi la libreria per testare il funzionamento del sistema
+## 🎯 Problem Statement
 
-## L'object store
+Modern applications often need to store and retrieve arbitrary binary data (files, images, serialized objects) in a simple, efficient manner. This object store provides:
 
-L'object store **è un eseguibile** il cui scopo è quello di **ricevere dai client delle richieste di memorizzare, recuperare, cancellare blocchi di dati dotati di nome**, detti "*oggetti*". L'object store
+- **Isolated storage spaces** for each client
+- **Concurrent access** via multi-threading
+- **Simple API** for store/retrieve/delete operations
+- **Persistent storage** using the filesystem
+- **Graceful shutdown** with signal handling
 
-- **gestisce uno spazio di memorizzazione separato per ogni cliente**
-- i **nomi degli oggetti** sono **garantiti essere univoci all'interno dello spazio di memorizzazione di un cliente**
-- i **nomi di clienti** sono **garantiti essere tutti distinti**
+## ✨ Features
 
-Tutti i nomi rispettano il formato dei nomi di file POSIX.
+- 🚀 **Multi-threaded Architecture**: Thread pool handles multiple concurrent clients
+- 🔒 **Per-client Namespacing**: Each client has an isolated storage space
+- 📡 **Unix Domain Sockets**: Efficient local IPC communication
+- 💾 **File-based Persistence**: Objects stored in filesystem for durability
+- 📊 **Runtime Statistics**: SIGUSR1 signal provides server metrics
+- 🛡️ **Graceful Shutdown**: Handles SIGINT/SIGQUIT without data corruption
+- 🧪 **Comprehensive Tests**: Automated test suite with 50+ concurrent clients
+- 📝 **Simple Protocol**: Text-based protocol for easy debugging
 
-L'object store è un **server che attende il collegamento di un client su un socket (locale) di nome noto** `objstore.sock`. Per collegarsi all'object store, **un client invia al server il un messaggio di *registrazione*** nel formato indicato sotto; in risposta, l'object store **crea un thread destinato a servire le richieste di quel particolare cliente**. Il **thread servente termina quando il client invia un esplicito comando di *deregistrazione*** oppure se si verifica un errore nella comunicazione. Le **altre richieste** che possono essere inviate riguardano lo *store* di un blocco di dati, il *retrieve* di un blocco di dati e il *delete* di un blocco di dati. I dettagli del protocollo sono dati di seguito.
+## 🏗️ Architecture
 
-Internamente, l'object store **memorizza gli oggetti** che gli vengono affidati (e altri eventuali dati che si rendessero necessari) **nel file system**, all'interno di **file che hanno per nome il nome dell'oggetto**. Questi file sono poi **contenuti in directory che hanno per nome il nome del cliente** a cui l'oggetto appartiene. **Tutte le directory dei clienti sono contenute in una directory `data`** all'interno della working directory del server dell'object store.
+```
+┌─────────────────────────────────────────────────────┐
+│                   Client Application                │
+├─────────────────────────────────────────────────────┤
+│              Client Library (libstore.a)            │
+│  os_connect() | os_store() | os_retrieve() | ...   │
+└────────────────────┬────────────────────────────────┘
+                     │ Unix Socket
+                     │ (objstore.sock)
+┌────────────────────▼────────────────────────────────┐
+│                  Object Store Server                │
+│  ┌────────────────────────────────────────────┐    │
+│  │         Thread Pool (Worker Threads)       │    │
+│  │  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐   │    │
+│  │  │Client│  │Client│  │Client│  │ ...  │   │    │
+│  │  │Handler│ │Handler│ │Handler│ │      │   │    │
+│  │  └───┬──┘  └───┬──┘  └───┬──┘  └──────┘   │    │
+│  └──────┼─────────┼─────────┼────────────────┘    │
+│         │         │         │                      │
+│  ┌──────▼─────────▼─────────▼───────────────┐     │
+│  │         Hash Table (Client Management)    │     │
+│  └──────────────────┬────────────────────────┘     │
+└─────────────────────┼──────────────────────────────┘
+                      │
+           ┌──────────▼──────────┐
+           │   Filesystem         │
+           │   data/              │
+           │   ├─ client1/        │
+           │   │  ├─ object1      │
+           │   │  └─ object2      │
+           │   └─ client2/        │
+           │      └─ object1      │
+           └─────────────────────┘
+```
 
-Il server **quando riceve un segnale termina** il prima possibile **lasciando l'object store in uno stato consistente**, cioè non vengono mai lasciati nel file system oggetti parziali. Quando riceve il **segnale SIGUSR1, vengono stampate sullo standard output alcune informazioni di stato** del server; tra queste, almeno le seguenti: numero di client connessi, numero di oggetti nello store, size totale dello store.
+## 📋 Table of Contents
 
-## La libreria di accesso
+- [Quick Start](#-quick-start)
+- [Installation](#-installation)
+- [Usage](#-usage)
+- [API Reference](#-api-reference)
+- [Protocol Specification](#-protocol-specification)
+- [Testing](#-testing)
+- [System Requirements](#-system-requirements)
+- [Project Structure](#-project-structure)
+- [Contributing](#-contributing)
+- [License](#-license)
 
-La libreria lato client che fornisce l'accesso all'object store deve fornire all'applicazione cliente le seguenti funzioni
+## 🚀 Quick Start
 
-- [ ] `int os_connect(char *name)` - **inizia la connessione all'object store**, registrando il cliente con il *name* dato. Restituisce *true* se la connessione ha avuto successo, *false* altrimenti. Notate che la connessione all'object store è globale per il client
-- [ ] `int os_store(char *name, void *block, size_t len)` - **richiede all'object store la memorizzazione dell'oggetto puntato da *block***, per una lunghezza *len*, con il nome *name*. Restituisce *true* se la memorizzazione ha avuto successo, *false* altrimenti
-- [ ] `void *os_retrieve(char *name)` - **recupera dall'object store l'oggetto precedentemente memorizzato sotto il nome *name***. Se il recupero ha avuto successo, restituisce un puntatore a un blocco di memoria, allocato dalla funzione, contenente i dati precedentemente memorizzati. In caso di errore, restituisce NULL
-- [ ] `int os_delete(char *name)` - **cancella l'oggetto di nome *name* precedentemente memorizzato**. Restituisce *true* se la cancellazione ha avuto successo, *false* altrimenti
-- [ ] `int os_disconnect()` - **chiude la connessione all'object store**. Restituisce *true* se la disconnessione ha avuto successo, *false* in caso contrario
+Get the object store running in under 30 seconds:
 
-Tutte le funzioni di libreria **devono dialogare con il server tramite il protocollo definito sotto**. Gli eventuali **errori di comunicazione vanno gestiti e segnalati al chiamante** tramite valori di ritorno come indicato sopra.
+```bash
+# Clone the repository
+git clone https://github.com/GennaroBaratta/objectStoreSOL.git
+cd objectStoreSOL
 
-## Protocollo di comunicazione
+# Build the project
+make all
 
-Tutti i messaggi scambiati fra client e object store **hanno un formato basato su una riga di testo (*header*) codificato in ASCII**, terminata da un carattere newline ("\n"); la riga di header può essere in alcuni casi **seguita da un numero prefissato di dati binari**. La lunghezza di questi dati è espressa, in ASCII, nella riga di header.
+# Start the server (in background)
+./server &
 
-Tutte le comunicazioni sono iniziate dal client (*request*), e prevedono una risposta da parte dell'object store (*response*). Il response può contenere un *message* di testo libero, a discrezione dello studente, che specifica la causa di eventuali errori.
+# Run a test client
+./client myclient 1  # Store 20 objects of increasing sizes
 
-In dettaglio, il protocollo prevede i seguenti messagi:
+# Get server statistics
+killall -SIGUSR1 server
 
-- [ ] **Registrazione**: inviato dal cliente per registrarsi sull'object store; quest'ultimo risponde con l'esito dell'operazione
-  - Request: `REGISTER <name> \n`
-  - Response: `OK\n` (registrazione riuscita) oppure `KO <message> \n` (registrazione fallita)
-- [ ] **Memorizzazione**: inviato dal cliente per memorizzare un oggetto nel proprio spazio privato sull'object store; quest'ultimo risponde con l'esito dell'operazione
-  - Request: `STORE <name> <len> \n <data>` (in cui *data* è un blocco binario di lunghezza *len* bytes)
-  - Response: `OK\n` (memorizzazione riuscita) oppure `KO <message> \n` (memorizzazione fallita)
-- [ ] **Lettura**: inviato dal cliente per recuperare i dati di un oggetto precedentemente memorizzato nel proprio spazio privato sull'object store; quest'ultimo risponde con i dati richiesti, oppure con una segnalazione di errore
-  - Request: `RETRIEVE <name> \n`
-  - Response: `DATA <len> \n <data>` (se l'operazione ha avuto successo, in cui *data* è un blocco binario di lunghezza *len* bytes) oppure `KO <message> \n` (in caso di fallimento)
-- [ ] **Cancellazione**: inviato dal client per cancellare un oggetto memorizzato sull'object store; quest'ultimo risponde con una indicazione di successo
-  - Request: `DELETE <name> \n`
-  - Response: `OK \n` (cancellazione riuscita) oppure `KO <message> \n` (cancellazione fallita)
-- [ ] **Disconnessione**: inviato dal client per chiudere in maniera ordinata la connessione verso l'object store; ha sempre successo
-  - Request: `LEAVE \n`
-  - Response: `OK\n`
-  
-### Test
+# Graceful shutdown
+killall -SIGINT server
+```
 
-Il client di test deve **esercitare tutte le funzioni offerte dalla libreria**, con cui dovrà essere **linkato staticamente**. A tale scopo, dovrà essere in grado, in esecuzioni distinte, di:
+## 📦 Installation
 
-1. [ ] **creare e memorizzare oggetti**. Il client dovra **generare 20 oggetti**, di dimensioni crescenti da 100 byte a 100'000 byte,
-**memorizzandoli sull'object store** con nomi convenzionali. Gli oggetti dovranno contenere dati "artificiali" facilmente verificabili (per esempio: byte di valore numerico consecutivo 0, 1, 2... oppure sequenze di 8 byte di valore 8, poi 9 byte di valore 9, 10 byte di valore 10 ecc., oppure più copie di una stringa di testo prefissata, ecc.)
-2. [ ] **recuperare oggetti verificando che i contenuti siano corretti**
-3. [ ] **cancellare oggetti**
+### Prerequisites
 
-  Il client riceverà come **argomento sulla riga di comando il nome cliente** da utilizzare nella connessione con l'object store, e un **numero nell'intervallo di 1-3 corrispondente alla batteria di test da effettuare** (come indicato sopra). Terminati i test della batteria richiesta, il client dovrà uscire, e stampare sul suo *stdout* un **breve rapporto sull'esito dei test** (numero di operazioni effettuate, numero di operazioni concluse con successo, numero di operazioni fallite, ecc.). Il formato di questo report è a discrezione dello studente.
+- GCC compiler with C99 support
+- POSIX-compliant operating system (Linux, macOS, BSD)
+- pthread library
+- Make build system
 
-### Makefile
+### Build from Source
 
-Il progetto dovrà includere un makefile avente, fra gli altri, i target *all* (per generare l'eseguibile dell'object store, la libreria, e l'eseguibile del client di test), *clean* (per ripulire la directory di lavoro dai file generati), e *test*. Quest'ultimo deve eseguire un test sull'object store, lanciando dapprima in contemporanea 50 istanze del client di test (ciascuna con nome diverso), che effettueranno test di tipo 1. Terminata l'esecuzione di queste istanze, vanno lanciate - sempre in contemporanea - altre 50 istanze (con gli stessi nomi usati in precedenza), di cui 30 devono eseguire test di tipo 2, e 20 test di tipo 3. L'output cumulato dei test, con eventualmente altre informazioni utili, deve essere memorizzato in un solo file di nome `testout.log` nella directory corrente.
+```bash
+# Clone the repository
+git clone https://github.com/GennaroBaratta/objectStoreSOL.git
+cd objectStoreSOL
 
-### Script di analisi
+# Build all components (server, client library, test client)
+make all
 
-Lo studente dovrà realizzare un semplice script bash di nome `testsum.sh` che legga il contenuto di `testout.log`, calcoli e stampi su *stdout* un sommario dell'esito dei test (client lanciati, client che hanno riportato anomalie, numero di anomalie per batteria di test, ecc.). Il tipo di sommario e il formato esatto è a discrezione dello studente. Si cerchi comunque di privilegiare il tipo di informazioni che possono essere utili durante lo sviluppo per accertarsi che tutto il sistema object store + client funzioni correttamente.
+# Run automated tests
+make test
 
-Infine, lo script **manda un segnale SIGUSR1 al server**.
+# Clean build artifacts
+make clean
+```
 
-### Note finali
+### Build Artifacts
 
-Ci si attende che tutto il codice sviluppato sia, per quanto possibile, conforme POSIX. Eventuali eccezioni vanno documentate nella relazione di accompagnamento.
+After building, you'll have:
+- `server` - The object store server executable
+- `client` - Test client for basic operations
+- `imgclient` - Example client for storing/retrieving images
+- `libstore.a` - Static library for linking with your applications
 
-La consegna dovrà avvenire, entro il termine pubblicato, attraverso l'upload sul sito Moodle del corso di un archivio con nome *nome_cognome.tar.gz* contenente tutto il necessario. Scompattando l'archivio in una directory vuota, dovrà essere possibile eseguire i comandi *make* (con target di default) per costruire tutti gli eseguibili, e *make test* per eseguire il test e vederne i risultati. L'archivio dovrà anche contenere una breve relazione (3-5 pagine) in formato PDF in cui illustrate il vostro progetto
+## 💻 Usage
+
+### Starting the Server
+
+```bash
+./server
+```
+
+The server will:
+- Create a Unix socket at `./objstore.sock`
+- Create a `data/` directory for persistent storage
+- Start listening for client connections
+- Handle signals for statistics (SIGUSR1) and shutdown (SIGINT, SIGQUIT)
+
+### Using the Test Client
+
+The test client supports three modes:
+
+```bash
+# Mode 1: Store 20 objects (100 bytes to 100,000 bytes)
+./client client_name 1
+
+# Mode 2: Retrieve and verify previously stored objects
+./client client_name 2
+
+# Mode 3: Delete all stored objects
+./client client_name 3
+```
+
+**Example:**
+```bash
+# Store objects
+./client alice 1
+# Output:
+# ---Client: alice
+# ---Stores: 21
+# ---Retrives: 0
+# ---Deletes: 0
+# ---Successes: 21
+# ---Failures: 0
+# ---Stored bytes: 1050105
+# ---Retrived bytes: 0
+
+# Retrieve and verify
+./client alice 2
+
+# Clean up
+./client alice 3
+```
+
+### Server Statistics
+
+Get real-time server statistics:
+
+```bash
+killall -SIGUSR1 server
+```
+
+This prints to server stdout:
+- Number of connected clients
+- Total number of objects stored
+- Total storage size
+
+### Graceful Shutdown
+
+```bash
+# Graceful shutdown (waits for active operations)
+killall -SIGINT server
+
+# Or using Ctrl+C if running in foreground
+```
+
+## 📚 API Reference
+
+### Client Library Functions
+
+Link your application with `libstore.a` and include `clientLibrary.h`:
+
+```c
+#include <clientLibrary.h>
+```
+
+#### `int os_connect(char *name)`
+
+Establishes a connection to the object store and registers the client.
+
+- **Parameters:**
+  - `name` - Unique client identifier (must be valid POSIX filename)
+- **Returns:**
+  - `0` on success
+  - `-1` on failure
+- **Note:** Must be called before any other operations
+
+**Example:**
+```c
+if (os_connect("my_client") == 0) {
+    printf("Connected successfully\n");
+} else {
+    fprintf(stderr, "Connection failed\n");
+    exit(1);
+}
+```
+
+#### `int os_store(char *name, void *block, size_t len)`
+
+Stores a binary data block in the object store.
+
+- **Parameters:**
+  - `name` - Object name (unique within client namespace)
+  - `block` - Pointer to data buffer
+  - `len` - Size of data in bytes
+- **Returns:**
+  - `0` on success
+  - `-1` on failure
+
+**Example:**
+```c
+const char *data = "Hello, Object Store!";
+if (os_store("greeting", (void*)data, strlen(data)) == 0) {
+    printf("Stored successfully\n");
+}
+```
+
+#### `void *os_retrieve(char *name)`
+
+Retrieves a previously stored object.
+
+- **Parameters:**
+  - `name` - Object name to retrieve
+- **Returns:**
+  - Pointer to newly allocated buffer containing the data (caller must free)
+  - `NULL` on failure
+- **Note:** Caller is responsible for freeing the returned memory
+
+**Example:**
+```c
+char *data = os_retrieve("greeting");
+if (data != NULL) {
+    printf("Retrieved: %s\n", data);
+    free(data);  // Don't forget to free!
+} else {
+    fprintf(stderr, "Retrieval failed\n");
+}
+```
+
+#### `int os_delete(char *name)`
+
+Deletes an object from the store.
+
+- **Parameters:**
+  - `name` - Object name to delete
+- **Returns:**
+  - `0` on success
+  - `-1` on failure
+
+**Example:**
+```c
+if (os_delete("greeting") == 0) {
+    printf("Deleted successfully\n");
+}
+```
+
+#### `int os_disconnect()`
+
+Closes the connection to the object store.
+
+- **Returns:**
+  - `0` on success
+  - `-1` on failure
+- **Note:** Should be called before application exit
+
+**Example:**
+```c
+os_disconnect();
+```
+
+### Complete Example
+
+```c
+#include <clientLibrary.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main() {
+    // Connect to object store
+    if (os_connect("my_app") != 0) {
+        fprintf(stderr, "Failed to connect\n");
+        return 1;
+    }
+
+    // Store some data
+    const char *message = "Hello, World!";
+    if (os_store("msg1", (void*)message, strlen(message)) == 0) {
+        printf("Stored: %s\n", message);
+    }
+
+    // Retrieve the data
+    char *retrieved = os_retrieve("msg1");
+    if (retrieved != NULL) {
+        printf("Retrieved: %s\n", retrieved);
+        free(retrieved);
+    }
+
+    // Delete the object
+    os_delete("msg1");
+
+    // Disconnect
+    os_disconnect();
+
+    return 0;
+}
+```
+
+**Compile and link:**
+```bash
+gcc -o my_app my_app.c -L. -lstore -pthread
+```
+
+## 🔌 Protocol Specification
+
+The object store uses a simple text-based protocol over Unix domain sockets.
+
+### Message Format
+
+All messages consist of:
+1. **Header**: ASCII text line terminated by `\n`
+2. **Data** (optional): Binary data of length specified in header
+
+### Client → Server Requests
+
+| Operation | Request Format | Description |
+|-----------|---------------|-------------|
+| **REGISTER** | `REGISTER <name>\n` | Register client with given name |
+| **STORE** | `STORE <name> <len>\n<data>` | Store binary data block |
+| **RETRIEVE** | `RETRIEVE <name>\n` | Retrieve stored object |
+| **DELETE** | `DELETE <name>\n` | Delete stored object |
+| **LEAVE** | `LEAVE\n` | Disconnect from server |
+
+### Server → Client Responses
+
+| Response | Format | Meaning |
+|----------|--------|---------|
+| **OK** | `OK\n` | Operation succeeded |
+| **KO** | `KO <message>\n` | Operation failed with error message |
+| **DATA** | `DATA <len>\n<data>` | Retrieved data (RETRIEVE response) |
+
+### Example Session
+
+```
+Client                          Server
+  |                               |
+  |------ REGISTER alice -------->|
+  |<---------- OK ---------------|
+  |                               |
+  |-- STORE file1 13 ------------>|
+  |   Hello, World!               |
+  |<---------- OK ---------------|
+  |                               |
+  |---- RETRIEVE file1 ---------->|
+  |<--- DATA 13 -----------------|
+  |     Hello, World!             |
+  |                               |
+  |------ DELETE file1 ---------->|
+  |<---------- OK ---------------|
+  |                               |
+  |-------- LEAVE -------------->|
+  |<---------- OK ---------------|
+  |                               |
+```
+
+## 🧪 Testing
+
+### Automated Test Suite
+
+Run the full test suite:
+
+```bash
+make test
+```
+
+This executes:
+1. **First wave**: 50 concurrent clients storing objects (mode 1)
+2. **Second wave**:
+   - 30 clients retrieving and verifying objects (mode 2)
+   - 20 clients deleting objects (mode 3)
+3. Outputs results to `testout.log`
+4. Runs analysis script `testsum.sh` for summary
+
+### Manual Testing
+
+```bash
+# Start server
+./server &
+SERVER_PID=$!
+
+# Store objects with multiple clients
+./client alice 1 &
+./client bob 1 &
+./client charlie 1 &
+wait
+
+# Retrieve objects
+./client alice 2
+./client bob 2
+
+# Get statistics
+killall -SIGUSR1 server
+
+# Cleanup
+./client alice 3
+./client bob 3
+./client charlie 3
+
+# Shutdown server
+kill -SIGINT $SERVER_PID
+```
+
+### Test Image Client
+
+An example client for storing/retrieving images:
+
+```bash
+# Stores img.jpg and retrieves it as imgOut.jpg
+./imgclient
+```
+
+### Test Output Analysis
+
+The `testsum.sh` script analyzes `testout.log` and provides:
+- Total clients launched
+- Success/failure counts per test mode
+- Total bytes stored/retrieved
+- Anomalies detected
+
+## 💾 System Requirements
+
+### Operating System
+- Linux (tested)
+- macOS / BSD (should work, Unix domain sockets required)
+- POSIX-compliant system
+
+### Dependencies
+- **GCC** (or compatible C compiler with C99 support)
+- **pthread** library
+- **Make** build system
+- **Standard POSIX libraries**: socket, unistd, fcntl, signal, etc.
+
+### Hardware Requirements
+- Minimal: Any system capable of running a POSIX OS
+- Recommended: Multi-core processor for concurrent client handling
+- Disk space: Depends on stored objects (managed in `data/` directory)
+
+### Build Flags
+
+The project uses these compiler flags (see `Makefile`):
+- `-std=c99` - C99 standard
+- `-Wall -Wextra -pedantic` - Strict warnings
+- `-g` - Debug symbols
+- `-fsanitize=address` - Address sanitizer for memory safety
+- `-pthread` - POSIX threads support
+
+## 📁 Project Structure
+
+```
+objectStoreSOL/
+├── server.c              # Main server implementation
+├── client.c              # Test client application
+├── imgclient.c           # Image storage example client
+├── clientLibrary.c       # Client API implementation
+├── clientLibrary.h       # Client API header
+├── communication.c       # Socket communication utilities
+├── communication.h       # Communication header
+├── request.c             # Request handling logic
+├── request.h             # Request handling header
+├── icl_hash.c            # Hash table implementation
+├── icl_hash.h            # Hash table header
+├── Makefile              # Build configuration
+├── test.sh               # Automated test script
+├── testsum.sh            # Test results analysis script
+├── README.md             # This file
+├── LICENSE               # MIT License
+└── data/                 # Created at runtime for object storage
+    ├── client1/          # Per-client directories
+    │   ├── object1       # Stored objects
+    │   └── object2
+    └── client2/
+        └── object1
+```
+
+### Key Components
+
+- **Server** (`server.c`): Multi-threaded server with worker pool, signal handling, and client management
+- **Client Library** (`clientLibrary.c/h`): API for applications to interact with object store
+- **Communication Layer** (`communication.c/h`): Socket operations and protocol implementation
+- **Request Handlers** (`request.c/h`): REGISTER, STORE, RETRIEVE, DELETE, LEAVE operations
+- **Hash Table** (`icl_hash.c/h`): Efficient client lookup and management
+- **Test Clients** (`client.c`, `imgclient.c`): Example applications and test suite
+
+## 🤝 Contributing
+
+Contributions are welcome! This project was originally an Operating Systems course assignment but is open for improvements.
+
+### How to Contribute
+
+1. **Fork the repository**
+2. **Create a feature branch** (`git checkout -b feature/amazing-feature`)
+3. **Make your changes** with clear, documented code
+4. **Test thoroughly** (run `make test`)
+5. **Commit** (`git commit -m 'Add amazing feature'`)
+6. **Push** (`git push origin feature/amazing-feature`)
+7. **Open a Pull Request**
+
+### Development Guidelines
+
+- Follow POSIX standards where possible
+- Add comments for complex logic
+- Test with multiple concurrent clients
+- Check for memory leaks (Valgrind recommended)
+- Maintain backwards compatibility with the protocol
+
+### Ideas for Contributions
+
+- [ ] Add SSL/TLS support for network sockets
+- [ ] Implement object versioning
+- [ ] Add compression for stored objects
+- [ ] Create language bindings (Python, Go, etc.)
+- [ ] Add authentication/authorization
+- [ ] Implement object metadata (timestamps, tags)
+- [ ] Add replication support
+- [ ] Performance benchmarking suite
+- [ ] Docker containerization
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+```
+MIT License
+
+Copyright (c) 2025 Gennaro Baratta
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## 👤 Author
+
+**Gennaro Baratta**
+
+- GitHub: [@GennaroBaratta](https://github.com/GennaroBaratta)
+
+## 🎓 Academic Context
+
+This project was developed as part of the Operating Systems Laboratory course (a.a. 2018/19). It demonstrates:
+
+- Multi-threaded programming with POSIX threads
+- Inter-process communication via Unix sockets
+- Signal handling for process management
+- Concurrent data structure access with synchronization
+- Client-server architecture design
+- Protocol design and implementation
+
+## 🙏 Acknowledgments
+
+- ICL Hash table implementation
+- Operating Systems course instructors
+- POSIX standards committee for excellent documentation
+
+---
+
+**Note**: If you find this project useful, please give it a ⭐ on GitHub!
+
+For questions or issues, please [open an issue](https://github.com/GennaroBaratta/objectStoreSOL/issues).

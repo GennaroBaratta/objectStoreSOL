@@ -1,3 +1,20 @@
+/**
+ * @file server.c
+ * @brief Multi-threaded Object Store Server Implementation
+ *
+ * This server provides persistent storage for binary objects using Unix domain sockets.
+ * It handles concurrent client connections using a thread pool architecture and stores
+ * objects in the filesystem with per-client namespacing.
+ *
+ * Architecture:
+ * - Main thread: Accepts incoming connections
+ * - Signal handler thread: Processes SIGUSR1 (stats) and shutdown signals
+ * - Worker threads: Handle client requests (REGISTER, STORE, RETRIEVE, DELETE, LEAVE)
+ *
+ * @author Gennaro Baratta
+ * @date 2018/19
+ */
+
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <communication.h>
@@ -13,27 +30,37 @@
 #include <sys/types.h>
 #include <time.h>
 
-// tutto ciò per poter usare uno switch (solo int)
-// i valori hash dei vari comandi
-#define REGISTER -1825436278
-#define STORE 235691186
-#define RETRIVE 1392069094
-#define DELETE -1417066568
-#define LEAVE 226835570
+/* Command hash values for switch statement (computed from command strings) */
+#define REGISTER -1825436278  /**< Hash value for "REGISTER" command */
+#define STORE 235691186       /**< Hash value for "STORE" command */
+#define RETRIVE 1392069094    /**< Hash value for "RETRIEVE" command */
+#define DELETE -1417066568    /**< Hash value for "DELETE" command */
+#define LEAVE 226835570       /**< Hash value for "LEAVE" command */
 
-#define NUM_THREADS 12
+#define NUM_THREADS 12        /**< Maximum number of worker threads in the pool */
+#define MAX_WAIT_TIME_IN_SECONDS (4)  /**< Timeout for waiting on worker threads */
 
-#define MAX_WAIT_TIME_IN_SECONDS (4)
+/* Global variables */
+int listenfd;  /**< Listening socket file descriptor */
 
-int listenfd;
+/* Signal handling */
+static volatile sig_atomic_t stopFlag = 0;  /**< Flag for graceful shutdown (set by signal handler) */
+pthread_mutex_t worker_stop_mtx = PTHREAD_MUTEX_INITIALIZER;  /**< Mutex protecting stopFlag */
 
-static volatile sig_atomic_t stopFlag = 0;
-pthread_mutex_t worker_stop_mtx = PTHREAD_MUTEX_INITIALIZER;
+/* Worker thread management */
+volatile int worker_num = 1;  /**< Current number of active worker threads (including signal thread) */
+pthread_mutex_t worker_num_mtx = PTHREAD_MUTEX_INITIALIZER;  /**< Mutex protecting worker_num */
+pthread_cond_t worker_num_cond = PTHREAD_COND_INITIALIZER;  /**< Condition variable for worker availability */
 
-volatile int worker_num = 1;
-pthread_mutex_t worker_num_mtx = PTHREAD_MUTEX_INITIALIZER;
-pthread_cond_t worker_num_cond = PTHREAD_COND_INITIALIZER;
-
+/**
+ * @brief Wait for worker threads to become available
+ *
+ * Blocks until the number of active workers drops below the specified threshold.
+ * Uses a timed wait to prevent indefinite blocking.
+ *
+ * @param numworker Maximum number of workers to wait for
+ * @return 0 on success, non-zero on timeout or error
+ */
 static int waitForWorkers(int numworker) {
   int ret = 0;
   struct timespec ts;
@@ -54,6 +81,16 @@ static int waitForWorkers(int numworker) {
   return 0;
 }
 
+/**
+ * @brief Signal handler thread function
+ *
+ * Dedicated thread that waits for signals and processes them:
+ * - SIGUSR1: Prints server statistics (connected clients, objects, storage size)
+ * - SIGINT/SIGQUIT/SIGTSTP: Initiates graceful shutdown
+ *
+ * @param arg Pointer to sigset_t containing signals to handle
+ * @return NULL on exit
+ */
 static void* sig_thread(void* arg) {
   sigset_t* set = arg;
   int s, sig;
@@ -85,6 +122,15 @@ static void* sig_thread(void* arg) {
   }
 }
 
+/**
+ * @brief Hash function for command parsing
+ *
+ * Computes a hash value from a command string using the djb2 algorithm.
+ * This allows using a switch statement for command dispatch instead of strcmp chains.
+ *
+ * @param cmd Command string to hash (e.g., "REGISTER", "STORE", etc.)
+ * @return Hash value of the command
+ */
 int parseCmd(const char* cmd) {
   assert(cmd != NULL);
 
@@ -98,6 +144,21 @@ int parseCmd(const char* cmd) {
   return hash;
 }
 
+/**
+ * @brief Worker thread function for handling client connections
+ *
+ * Each client connection gets its own thread that processes requests in a loop:
+ * - REGISTER: Register client with unique name
+ * - STORE: Store binary object with specified name and length
+ * - RETRIEVE: Retrieve previously stored object
+ * - DELETE: Delete stored object
+ * - LEAVE: Disconnect client gracefully
+ *
+ * Thread exits when client disconnects or stopFlag is set.
+ *
+ * @param arg Client socket file descriptor (cast to long)
+ * @return NULL on exit
+ */
 void* clientHandler(void* arg) {
   int unused;
   long fd = (long)arg;
@@ -260,6 +321,12 @@ void* clientHandler(void* arg) {
   return (NULL);
 }
 
+/**
+ * @brief Set file descriptor to non-blocking mode
+ *
+ * @param fd File descriptor to modify
+ * @return 0 on success, -1 on error
+ */
 int setNoBlocking(int fd) {
   int unused;
   int flags;
@@ -269,6 +336,12 @@ int setNoBlocking(int fd) {
   return unused;
 }
 
+/**
+ * @brief Cleanup function called at program exit
+ *
+ * Removes the Unix socket file and frees the hash table.
+ * Registered via atexit() to ensure cleanup even on abnormal termination.
+ */
 void cleanup() {
   int unused;
   if ((unused = unlink(SOCKNAME)) == -1) {
@@ -278,7 +351,19 @@ void cleanup() {
   }
   freeTable();
 }
-// int argc, char* argv[]
+/**
+ * @brief Main server entry point
+ *
+ * Initializes the server components:
+ * 1. Creates Unix domain socket at SOCKNAME (objstore.sock)
+ * 2. Creates data/ directory for object storage
+ * 3. Blocks signals and creates signal handler thread
+ * 4. Enters accept loop to handle client connections
+ * 5. Spawns worker threads for each client (up to NUM_THREADS)
+ * 6. Waits for graceful shutdown signal
+ *
+ * @return EXIT_SUCCESS on normal termination, errno value on error
+ */
 int main() {
   int unused;
   pthread_t tid[NUM_THREADS];

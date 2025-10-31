@@ -1,0 +1,91 @@
+# Object Store - .gitignore
+
+# Compiled binaries
+server
+client
+imgclient
+
+# Object files
+*.o
+*.a
+*.so
+*.dylib
+
+# Static library
+libstore.a
+
+# Runtime files
+objstore.sock
+data/
+
+# Test output
+testout.log
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Editor and IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Build artifacts
+*.out
+*.exe
+*.app
+
+# Core dumps
+core
+core.*
+vgcore.*
+
+# Valgrind output
+valgrind-out.txt
+*.memcheck
+
+# GCC coverage testing
+*.gcda
+*.gcno
+*.gcov
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.orig
+
+# Documentation build
+docs/_build/
+docs/.doctrees/
+
+# Archive files (for distribution)
+*.tar
+*.tar.gz
+*.zip
+*.7z
+
+# Backup files from editors
+\#*\#
+.\#*
+
+# Python (for any future tooling)
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+*.egg-info/
+
+# CTags
+tags
+TAGS
+
+# Compressed files (if generated)
+*.gz
+*.bz2
+*.xz
