@@ -74,7 +74,6 @@ Modern applications often need to store and retrieve arbitrary binary data (file
 - [Testing](#-testing)
 - [System Requirements](#-system-requirements)
 - [Project Structure](#-project-structure)
-- [Contributing](#-contributing)
 - [License](#-license)
 
 ## 🚀 Quick Start
@@ -534,40 +533,6 @@ objectStoreSOL/
 - **Request Handlers** (`request.c/h`): REGISTER, STORE, RETRIEVE, DELETE, LEAVE operations
 - **Hash Table** (`icl_hash.c/h`): Efficient client lookup and management
 - **Test Clients** (`client.c`, `imgclient.c`): Example applications and test suite
-
-## 🤝 Contributing
-
-Contributions are welcome! This project was originally an Operating Systems course assignment but is open for improvements.
-
-### How to Contribute
-
-1. **Fork the repository**
-2. **Create a feature branch** (`git checkout -b feature/amazing-feature`)
-3. **Make your changes** with clear, documented code
-4. **Test thoroughly** (run `make test`)
-5. **Commit** (`git commit -m 'Add amazing feature'`)
-6. **Push** (`git push origin feature/amazing-feature`)
-7. **Open a Pull Request**
-
-### Development Guidelines
-
-- Follow POSIX standards where possible
-- Add comments for complex logic
-- Test with multiple concurrent clients
-- Check for memory leaks (Valgrind recommended)
-- Maintain backwards compatibility with the protocol
-
-### Ideas for Contributions
-
-- [ ] Add SSL/TLS support for network sockets
-- [ ] Implement object versioning
-- [ ] Add compression for stored objects
-- [ ] Create language bindings (Python, Go, etc.)
-- [ ] Add authentication/authorization
-- [ ] Implement object metadata (timestamps, tags)
-- [ ] Add replication support
-- [ ] Performance benchmarking suite
-- [ ] Docker containerization
 
 ## 📄 License
 
