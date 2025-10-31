@@ -98,11 +98,11 @@ int os_store(char* name, void* block, size_t len) {
 }
 
 /**
- * Implementation of os_retrive
+ * Implementation of os_retrieve
  * Sends RETRIEVE command and parses "DATA <len>\n<data>" response
  * Handles data larger than buffer size by reading in chunks
  */
-void* os_retrive(char* name) {
+void* os_retrieve(char* name) {
   assert(name);
   char buf[BUFSIZE];
   char* data;

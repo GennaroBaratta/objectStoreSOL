@@ -53,7 +53,7 @@ int os_store(char* name, void* block, size_t len);
  * @return Pointer to newly allocated buffer containing the data, or NULL on failure
  * @note Caller is responsible for freeing the returned pointer
  */
-void* os_retrive(char* name);
+void* os_retrieve(char* name);
 
 /**
  * @brief Delete an object from the store

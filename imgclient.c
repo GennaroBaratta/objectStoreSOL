@@ -37,8 +37,8 @@ int main() {
       successes++;
       bytesStores += st.st_size;
       nretrives++;
-      if ((retrivedImg = os_retrive("img1.jpg")) == NULL) {
-        fprintf(stderr, "Error on os_retrive()");
+      if ((retrivedImg = os_retrieve("img1.jpg")) == NULL) {
+        fprintf(stderr, "Error on os_retrieve()");
         failures++;
       } else {
         int fdoutput = open("imgOut.jpg", O_TRUNC | O_CREAT | O_RDWR | O_APPEND,

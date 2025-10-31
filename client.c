@@ -61,7 +61,7 @@ void retrive(char* file) {
     memset(nameFile, 0, BUFSIZE);
     sprintf(nameFile, "%s%d", file, i);
     nretrives++;
-    char* data = os_retrive(nameFile);
+    char* data = os_retrieve(nameFile);
     if (data == NULL) {
       perror("retrive");
       failures++;
